@@ -72,21 +72,24 @@ Determine whether to run a full analysis or incremental update.
      Set `UNDERSTAND_NO_WORKTREE_REDIRECT=1` if you intentionally want a per-worktree graph (rare — most users want the redirect).
 1.5. **Ensure the plugin is built.** Later phases invoke Node scripts that import `@understand-anything/core`. On a fresh install `packages/core/dist/` does not exist yet — build once.
 
-   **Important:** do **not** assume the plugin root is simply two directories above the skill path string. In many installations `~/.agents/skills/understand` is a symlink into the real plugin checkout. Prefer runtime-provided plugin roots first (for Claude), then fall back to universal symlinks, skill symlink resolution, and common clone-based install paths.
+   **Important:** do **not** assume the plugin root is simply two directories above the skill path string. In many installations `~/.agents/skills/understand` or `~/.codex/skills/understand` is a symlink into the real plugin checkout. Prefer runtime-provided plugin roots first (for Claude), then fall back to universal symlinks, skill symlink resolution, and common clone-based install paths.
 
    Resolve the plugin root like this:
 
    ```bash
    SKILL_REAL=$(realpath ~/.agents/skills/understand 2>/dev/null || readlink -f ~/.agents/skills/understand 2>/dev/null || echo "")
    SELF_RELATIVE=$([ -n "$SKILL_REAL" ] && cd "$SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
+   CODEX_SKILL_REAL=$(realpath ~/.codex/skills/understand 2>/dev/null || readlink -f ~/.codex/skills/understand 2>/dev/null || echo "")
+   CODEX_SELF_RELATIVE=$([ -n "$CODEX_SKILL_REAL" ] && cd "$CODEX_SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
    COPILOT_SKILL_REAL=$(realpath ~/.copilot/skills/understand 2>/dev/null || readlink -f ~/.copilot/skills/understand 2>/dev/null || echo "")
    COPILOT_SELF_RELATIVE=$([ -n "$COPILOT_SKILL_REAL" ] && cd "$COPILOT_SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
 
    PLUGIN_ROOT=""
    for candidate in \
-     "${CLAUDE_PLUGIN_ROOT}" \
+     "${CLAUDE_PLUGIN_ROOT:-}" \
      "$HOME/.understand-anything-plugin" \
      "$SELF_RELATIVE" \
+     "$CODEX_SELF_RELATIVE" \
      "$COPILOT_SELF_RELATIVE" \
      "$HOME/.codex/understand-anything/understand-anything-plugin" \
      "$HOME/.opencode/understand-anything/understand-anything-plugin" \
@@ -104,6 +107,7 @@ Determine whether to run a full analysis or incremental update.
      echo "  - ${CLAUDE_PLUGIN_ROOT:-<unset CLAUDE_PLUGIN_ROOT>}"
      echo "  - $HOME/.understand-anything-plugin"
      echo "  - ${SELF_RELATIVE:-<unresolved path derived from ~/.agents/skills/understand>}"
+     echo "  - ${CODEX_SELF_RELATIVE:-<unresolved path derived from ~/.codex/skills/understand>}"
      echo "  - ${COPILOT_SELF_RELATIVE:-<unresolved path derived from ~/.copilot/skills/understand>}"
      echo "  - $HOME/.codex/understand-anything/understand-anything-plugin"
      echo "  - $HOME/.opencode/understand-anything/understand-anything-plugin"
@@ -113,12 +117,25 @@ Determine whether to run a full analysis or incremental update.
      exit 1
    fi
 
+   run_pnpm() {
+     if [ -f "$PLUGIN_ROOT/scripts/run-pnpm.mjs" ]; then
+       node "$PLUGIN_ROOT/scripts/run-pnpm.mjs" "$@"
+     elif command -v pnpm >/dev/null 2>&1; then
+       pnpm "$@"
+     elif command -v corepack >/dev/null 2>&1; then
+       corepack pnpm "$@"
+     else
+       echo "Error: Cannot find pnpm or corepack. Install Node.js >= 22 with Corepack, or pnpm >= 10, then re-run /understand."
+       exit 1
+     fi
+   }
+
    if [ ! -f "$PLUGIN_ROOT/packages/core/dist/index.js" ]; then
-     cd "$PLUGIN_ROOT" && (pnpm install --frozen-lockfile 2>/dev/null || pnpm install) && pnpm --filter @understand-anything/core build
+     cd "$PLUGIN_ROOT" && (run_pnpm install --frozen-lockfile 2>/dev/null || run_pnpm install) && run_pnpm --filter @understand-anything/core build
    fi
    ```
 
-   If `pnpm` is missing, report to the user: "Install Node.js ≥ 22 and pnpm ≥ 10, then re-run `/understand`."
+   If neither `pnpm` nor `corepack` is available, report to the user: "Install Node.js ≥ 22 with Corepack, or pnpm ≥ 10, then re-run `/understand`."
 
 2. Get the current git commit hash:
    ```bash

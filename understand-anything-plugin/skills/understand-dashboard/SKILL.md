@@ -23,6 +23,7 @@ Start the Understand Anything dashboard to visualize the knowledge graph for the
    - `${CLAUDE_PLUGIN_ROOT}/packages/dashboard/` (Claude Code runtime root, highest priority)
    - `~/.understand-anything-plugin/packages/dashboard/` (universal symlink, all installs)
    - Two levels up from `~/.agents/skills/understand-dashboard` real path (self-relative fallback)
+   - Two levels up from `~/.codex/skills/understand-dashboard` real path (Codex personal skills fallback)
    - Two levels up from `~/.copilot/skills/understand-dashboard` real path (Copilot personal skills fallback)
    - Common clone-based install roots:
      - `~/.codex/understand-anything/understand-anything-plugin/packages/dashboard/`
@@ -34,14 +35,17 @@ Start the Understand Anything dashboard to visualize the knowledge graph for the
    ```bash
    SKILL_REAL=$(realpath ~/.agents/skills/understand-dashboard 2>/dev/null || readlink -f ~/.agents/skills/understand-dashboard 2>/dev/null || echo "")
    SELF_RELATIVE=$([ -n "$SKILL_REAL" ] && cd "$SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
+   CODEX_SKILL_REAL=$(realpath ~/.codex/skills/understand-dashboard 2>/dev/null || readlink -f ~/.codex/skills/understand-dashboard 2>/dev/null || echo "")
+   CODEX_SELF_RELATIVE=$([ -n "$CODEX_SKILL_REAL" ] && cd "$CODEX_SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
    COPILOT_SKILL_REAL=$(realpath ~/.copilot/skills/understand-dashboard 2>/dev/null || readlink -f ~/.copilot/skills/understand-dashboard 2>/dev/null || echo "")
    COPILOT_SELF_RELATIVE=$([ -n "$COPILOT_SKILL_REAL" ] && cd "$COPILOT_SKILL_REAL/../.." 2>/dev/null && pwd || echo "")
 
    PLUGIN_ROOT=""
    for candidate in \
-     "${CLAUDE_PLUGIN_ROOT}" \
+     "${CLAUDE_PLUGIN_ROOT:-}" \
      "$HOME/.understand-anything-plugin" \
      "$SELF_RELATIVE" \
+     "$CODEX_SELF_RELATIVE" \
      "$COPILOT_SELF_RELATIVE" \
      "$HOME/.codex/understand-anything/understand-anything-plugin" \
      "$HOME/.opencode/understand-anything/understand-anything-plugin" \
@@ -58,6 +62,7 @@ Start the Understand Anything dashboard to visualize the knowledge graph for the
      echo "  - ${CLAUDE_PLUGIN_ROOT:-<unset CLAUDE_PLUGIN_ROOT>}"
      echo "  - $HOME/.understand-anything-plugin"
      echo "  - ${SELF_RELATIVE:-<unresolved path derived from ~/.agents/skills/understand-dashboard>}"
+     echo "  - ${CODEX_SELF_RELATIVE:-<unresolved path derived from ~/.codex/skills/understand-dashboard>}"
      echo "  - ${COPILOT_SELF_RELATIVE:-<unresolved path derived from ~/.copilot/skills/understand-dashboard>}"
      echo "  - $HOME/.codex/understand-anything/understand-anything-plugin"
      echo "  - $HOME/.opencode/understand-anything/understand-anything-plugin"
@@ -70,11 +75,24 @@ Start the Understand Anything dashboard to visualize the knowledge graph for the
 
 4. Install dependencies and build if needed:
    ```bash
-   cd <dashboard-dir> && pnpm install --frozen-lockfile 2>/dev/null || pnpm install
+   run_pnpm() {
+     if [ -f "$PLUGIN_ROOT/scripts/run-pnpm.mjs" ]; then
+       node "$PLUGIN_ROOT/scripts/run-pnpm.mjs" "$@"
+     elif command -v pnpm >/dev/null 2>&1; then
+       pnpm "$@"
+     elif command -v corepack >/dev/null 2>&1; then
+       corepack pnpm "$@"
+     else
+       echo "Error: Cannot find pnpm or corepack. Install Node.js >= 22 with Corepack, or pnpm >= 10, then re-run /understand-dashboard."
+       exit 1
+     fi
+   }
+
+   cd <dashboard-dir> && (run_pnpm install --frozen-lockfile 2>/dev/null || run_pnpm install)
    ```
    Then ensure the core package is built (the dashboard depends on it):
    ```bash
-   cd <plugin-root> && pnpm --filter @understand-anything/core build
+   cd <plugin-root> && run_pnpm --filter @understand-anything/core build
    ```
 
 5. Start the Vite dev server pointing at the project's knowledge graph:
